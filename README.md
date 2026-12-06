@@ -49,7 +49,20 @@ but do not fail the suite. Remove a test's `todo` option when it passes.
 
 ---
 
-## Team, branches and ownership
+## Team roles and tasks
+
+| Member | Role | Branch | Main tasks |
+|---|---|---|---|
+| Member 1 | Simulation controller & integration lead | `feature/controller` | • Event scheduler (binary min-heap, FIFO ties, cancel)<br>• Simulation lifecycle: start, pause, resume, step, reset, `runUntil`<br>• Build the world from a config; route events to modules; RTO timers<br>• Flows joining/leaving, timeline actions, `addFlow` / `removeFlow` / `updateLink`<br>• Publish visualization snapshots; real-time driver with speed control<br>• Merge the modules in order and switch them from mock to real |
+| Member 2 | TCP congestion control | `feature/congestion-control` | • TCP Reno: slow start, congestion avoidance, fast retransmit, fast recovery<br>• Duplicate ACKs and retransmission timeouts<br>• RTO estimation (RFC 6298) with backoff and Karn's rule<br>• Track `cwnd`, `ssthresh`, `rwnd`, FlightSize per connection<br>• Algorithm registry so new algorithms (Tahoe, CUBIC, …) can be added |
+| Member 3 | Fairness & performance analysis | `feature/fairness` | • Per-flow throughput (sliding window) and average throughput<br>• Bandwidth utilisation and theoretical fair share<br>• Jain's Fairness Index per connection and per device<br>• AIMD convergence (phase plot values, convergence time)<br>• Throughput vs RTT, Mathis model; experiment result tables |
+| Member 4 | Network simulator | `feature/network-simulator` | • Senders, receivers, routers, shared bottleneck link<br>• Link capacity, propagation delay, buffer size<br>• Drop-tail queues, transmission timing, buffer-overflow and random loss<br>• Receivers with cumulative ACKs and out-of-order buffering<br>• Link changes during a run; link states and packets in flight for the UI |
+| Member 5 | Visualization & user interface | `feature/visualization` | • Topology view with animated packets/ACKs and queue bars<br>• Sliding-window view for one connection<br>• Charts: cwnd, throughput, Jain's index vs time; AIMD phase plot<br>• Simulation controls, scenario selection, network parameters<br>• Live controls: add/remove connections, change bandwidth/buffer |
+
+The full checklists are in [docs/TASKS.md](docs/TASKS.md); design notes are in each module README.
+Replace "Member 1–5" with real names.
+
+## Branches and ownership
 
 | Member | Branch | Owns | Module README |
 |---|---|---|---|
