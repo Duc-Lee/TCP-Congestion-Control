@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/
+coverage/
+# experiment exports
+results/*.csv
+results/*.json
