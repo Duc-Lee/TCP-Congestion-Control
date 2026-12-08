@@ -1,163 +1,62 @@
 # TCP Congestion Control Simulator
 
-Mô phỏng rời rạc theo sự kiện (discrete-event simulation) cho cơ chế TCP Congestion Control, triển khai hoàn chỉnh **TCP Reno** (Slow Start, Congestion Avoidance, Fast Retransmit/Recovery, RTO Timeout).
+A discrete-event Python simulator for **TCP Reno** congestion control, modeling Slow Start, Congestion Avoidance, Fast Retransmit / Fast Recovery, and RTO Timeout per RFC 5681 and RFC 6298.
 
----
+## Setup
 
-## Yêu cầu hệ thống
-
-- **Python:** ≥ 3.10
-- **Thư viện:** (tùy chọn cho vẽ biểu đồ)
-  - `matplotlib` (để chạy `plots/plot_all.py`)
-
----
-
-## Cài đặt
+Requires Python ≥ 3.10. Core simulation uses the Python standard library only; `matplotlib` and `pytest` are optional dependencies for plotting and running tests.
 
 ```bash
-git clone <repo-url>
-cd TCP-Congestion-Control
+python3 -m venv .venv
+.venv/bin/pip install -e ".[plot,test]"
 ```
 
-Nếu muốn vẽ biểu đồ, cài matplotlib:
-```bash
-pip install matplotlib
-```
-
----
-
-## Cấu trúc thư mục
-
-```
-TCP-Congestion-Control/
-├── src/
-│   ├── tcp_variants/       # TCP Reno
-│   ├── network/            # BottleneckLink, Packet
-│   ├── simulator/          # EventScheduler, Simulation
-│   ├── metrics/            # MetricsCollector
-│   └── experiments/        # Script chạy kịch bản
-├── configs/                # Cấu hình YAML các kịch bản
-├── results/                # Kết quả mô phỏng (JSON)
-├── plots/                  # Script vẽ biểu đồ + ảnh PNG
-├── tests/                  # Unit tests
-├── demo/                   # Script demo nhanh
-├── pyproject.toml          # Phụ thuộc
-└── README.md
-```
-
----
-
-## Chạy mô phỏng
-
-### 1. Chạy toàn bộ kịch bản thực nghiệm
+## Usage
 
 ```bash
-python3 src/experiments/run_all.py
+# Quick single-flow demo (10s)
+.venv/bin/python demo/quick_demo.py
+
+# Run scenarios from configs/*.yaml, multi-seed (5 seeds), and parameter sweep
+.venv/bin/python src/experiments/run_all.py
+.venv/bin/python src/experiments/multiseed.py
+.venv/bin/python src/experiments/sweep_parameters.py
+
+# Generate PNG plots in plots/
+.venv/bin/python plots/plot_all.py
+
+# Run unit tests
+.venv/bin/python -m pytest tests/ -v
 ```
 
-Kết quả lưu vào:
-- `results/*_summary.json` — tổng hợp throughput, goodput, Jain's Fairness
-- `results/*_timeseries.json` — chuỗi thời gian cwnd, ssthresh, RTT
+## Scenarios
 
-### 2. Vẽ biểu đồ
+| Scenario | Config | Flows | Bandwidth | Propagation Delay | Queue Size | Loss | Duration | Seed |
+|----------|--------|-------|-----------|-------------------|------------|------|----------|------|
+| Light    | `configs/scenario_light.yaml`  | 1 | 10 Mbps | 50 ms  | 50 pkts | 0% | 10 s | 42  |
+| Medium   | `configs/scenario_medium.yaml` | 2 | 10 Mbps | 50 ms  | 30 pkts | 1% | 20 s | 123 |
+| Heavy    | `configs/scenario_heavy.yaml`  | 4 | 10 Mbps | 100 ms | 20 pkts | 5% | 30 s | 999 |
 
-```bash
-python3 plots/plot_all.py
-```
+**Metrics:** `cwnd` (segments, `MSS = 1460 B`), `ssthresh` (segments), `RTT` (ms, Karn's rule), `Throughput` / `Goodput` (Mbps), and `Jain's Fairness Index`.
 
-Biểu đồ PNG xuất ra `plots/scenario_*.png` với:
-- Cwnd theo thời gian
-- Ssthresh theo thời gian
-- RTT theo thời gian
-- Throughput vs Goodput (bar chart)
+## Plots
 
-### 3. Chạy unit tests
+### Scenario Light (1 flow, no loss)
 
-```bash
-python3 -m pytest tests/
-```
+![Scenario Light](plots/scenario_light.png)
 
-Hoặc chạy thủ công từng test:
-```bash
-python3 -c "
-import sys
-sys.path.insert(0, '.')
-from tests.test_tcp_reno import test_slow_start_exponential_growth
-test_slow_start_exponential_growth()
-print('PASS')
-"
-```
+### Scenario Medium (2 flows, 1% loss)
 
----
+![Scenario Medium](plots/scenario_medium.png)
 
-## Kịch bản thực nghiệm
+### Scenario Heavy (4 flows, 5% loss)
 
-### Scenario Light
-- 1 luồng, băng thông 10 Mbps, RTT 100ms, không mất gói
-- Mục tiêu: quan sát Slow Start → Congestion Avoidance
+![Scenario Heavy](plots/scenario_heavy.png)
 
-### Scenario Medium
-- 2 luồng, băng thông 10 Mbps, RTT 100ms, mất gói 1%
-- Mục tiêu: đánh giá fairness giữa 2 flows
+For full numerical summaries, see [results/RESULTS_SUMMARY.md](results/RESULTS_SUMMARY.md).
 
-### Scenario Heavy
-- 4 luồng, băng thông 10 Mbps, RTT 200ms, mất gói 5%, hàng đợi nhỏ
-- Mục tiêu: quan sát timeout, retransmission, fairness kém hơn
+## Model Limitations
 
----
-
-## Tái lập kết quả
-
-Với cùng `seed`, kết quả hoàn toàn tái lập được:
-
-```python
-from src.simulator.simulation import Simulation
-
-sim = Simulation(
-    num_flows=1,
-    bandwidth_mbps=10,
-    propagation_delay_ms=50,
-    queue_size_packets=50,
-    packet_loss_rate=0.0,
-    seed=42
-)
-sim.run(duration=10.0)
-results = sim.get_results()
-```
-
----
-
-## Giả định và giới hạn
-
-1. **Simplified receiver:** ACK trả về ngay khi packet đến receiver (không mô phỏng delayed ACK)
-2. **Perfect clock:** không có jitter hay drift
-3. **Single bottleneck:** chỉ có 1 link bottleneck, không mô phỏng routing phức tạp
-4. **Drop-Tail queue:** không có AQM (RED, CoDel, etc.)
-5. **TCP Reno only:** chưa có CUBIC, BBR (có thể mở rộng bằng cách thêm class trong `src/tcp_variants/`)
-
----
-
-## Chỉ tiêu đánh giá
-
-- **cwnd (segments):** congestion window theo thời gian
-- **ssthresh (segments):** slow start threshold
-- **RTT (ms):** round-trip time thực đo
-- **Throughput (Mbps):** tổng bytes gửi / thời gian
-- **Goodput (Mbps):** tổng bytes ACK thành công / thời gian
-- **Jain's Fairness Index:** (∑xi)² / (n·∑xi²) với xi là throughput của flow i
-
----
-
-## Tác giả
-
-Đề 10: TCP Congestion Control — Mô phỏng rời rạc theo sự kiện
-
-Phiên bản Python: 3.14.4
-
----
-
-## Tham khảo
-
-- RFC 5681: TCP Congestion Control
-- RFC 6298: Computing TCP's Retransmission Timer
-- RFC 2001: TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery
+- Models a single shared bottleneck link with a Drop-Tail queue (no AQM such as RED or CoDel).
+- Simplified receiver sends immediate cumulative ACKs (no Delayed ACK or SACK); the reverse ACK path incurs propagation delay only.
+- Implements TCP Reno only (no CUBIC or BBR variants).

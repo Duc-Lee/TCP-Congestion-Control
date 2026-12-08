@@ -49,20 +49,25 @@ class BottleneckLink:
         packet, on_delivered = self.queue.popleft()
 
         trans_delay = self.transmission_delay(packet.size)
-        total = trans_delay + self.propagation_delay
 
         if self.scheduler:
-            self.scheduler.schedule(total, self._finish_transmission, (packet, on_delivered))
+            self.scheduler.schedule(trans_delay, self._finish_serialization, None)
+            self.scheduler.schedule(
+                trans_delay + self.propagation_delay,
+                self._deliver_packet,
+                (packet, on_delivered)
+            )
 
-    def _finish_transmission(self, data):
+    def _finish_serialization(self, _data):
+        self.is_transmitting = False
+        self._start_transmission()
+
+    def _deliver_packet(self, data):
         packet, on_delivered = data
         self.packets_sent += 1
-        self.is_transmitting = False
 
         if on_delivered:
             on_delivered(packet)
-
-        self._start_transmission()
 
     def transmission_delay(self, packet_size_bytes: int) -> float:
         bits = packet_size_bytes * 8

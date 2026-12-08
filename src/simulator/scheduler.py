@@ -20,10 +20,12 @@ class EventScheduler:
         self._event_id += 1
 
     def run(self, until: float = float('inf')) -> None:
-        while self._queue and self._current_time < until:
+        while self._queue and self._queue[0][0] <= until:
             event_time, _, event = heapq.heappop(self._queue)
             self._current_time = event_time
             event.handler(event.data)
+        if until < float('inf') and self._current_time < until:
+            self._current_time = until
 
     def reset(self):
         self._queue.clear()

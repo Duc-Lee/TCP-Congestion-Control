@@ -7,7 +7,23 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from src.simulator.simulation import Simulation
 
 
-def run_scenario(name, config):
+def load_flat_yaml(path: Path) -> dict:
+    """Parse simple flat key: value YAML scenario configs using stdlib."""
+    config = {}
+    int_keys = {'queue_size_packets', 'num_flows', 'seed'}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, raw_val = [part.strip() for part in line.split(':', 1)]
+        if key in int_keys:
+            config[key] = int(raw_val)
+        else:
+            config[key] = float(raw_val)
+    return config
+
+
+def run_scenario(name: str, config: dict, results_dir: Path) -> None:
     sim = Simulation(
         num_flows=config['num_flows'],
         bandwidth_mbps=config['bandwidth_mbps'],
@@ -20,7 +36,6 @@ def run_scenario(name, config):
     sim.run(duration=config['duration'])
     results = sim.get_results()
 
-    results_dir = Path(__file__).parent.parent.parent / 'results'
     results_dir.mkdir(parents=True, exist_ok=True)
 
     summary = {
@@ -40,10 +55,10 @@ def run_scenario(name, config):
     if 'jains_fairness' in results:
         summary['jains_fairness'] = results['jains_fairness']
 
-    with open(results_dir / f'{name}_summary.json', 'w') as f:
+    with open(results_dir / f'{name}_summary.json', 'w', encoding='utf-8') as f:
         json.dump(summary, f, indent=2)
 
-    with open(results_dir / f'{name}_timeseries.json', 'w') as f:
+    with open(results_dir / f'{name}_timeseries.json', 'w', encoding='utf-8') as f:
         timeseries = {}
         for flow in results['flows']:
             flow_id = flow['flow_id']
@@ -64,35 +79,12 @@ def run_scenario(name, config):
 
 
 if __name__ == '__main__':
-    scenarios = {
-        'scenario_light': {
-            'bandwidth_mbps': 10,
-            'propagation_delay_ms': 50,
-            'queue_size_packets': 50,
-            'packet_loss_rate': 0.0,
-            'num_flows': 1,
-            'duration': 10.0,
-            'seed': 42
-        },
-        'scenario_medium': {
-            'bandwidth_mbps': 10,
-            'propagation_delay_ms': 50,
-            'queue_size_packets': 30,
-            'packet_loss_rate': 0.01,
-            'num_flows': 2,
-            'duration': 20.0,
-            'seed': 123
-        },
-        'scenario_heavy': {
-            'bandwidth_mbps': 10,
-            'propagation_delay_ms': 100,
-            'queue_size_packets': 20,
-            'packet_loss_rate': 0.05,
-            'num_flows': 4,
-            'duration': 30.0,
-            'seed': 999
-        }
-    }
+    project_root = Path(__file__).parent.parent.parent
+    configs_dir = project_root / 'configs'
+    results_dir = project_root / 'results'
 
-    for name, config in scenarios.items():
-        run_scenario(name, config)
+    scenario_order = ['scenario_light', 'scenario_medium', 'scenario_heavy']
+    for name in scenario_order:
+        cfg_path = configs_dir / f'{name}.yaml'
+        if cfg_path.exists():
+            run_scenario(name, load_flat_yaml(cfg_path), results_dir)

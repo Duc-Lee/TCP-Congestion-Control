@@ -82,7 +82,7 @@ def plot_scenario(name: str, results_dir: Path, plots_dir: Path):
 
 
 if __name__ == '__main__':
-    project_root = Path(__file__).parent.parent.parent
+    project_root = Path(__file__).parent.parent
     results_dir = project_root / 'results'
     plots_dir = project_root / 'plots'
 
