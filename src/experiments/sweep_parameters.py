@@ -1,54 +1,67 @@
+"""Multi-seed sweep across bandwidth, RTT, packet loss rate, and flow count."""
+
 import sys
-import json
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).parents[2]))
 
-from src.simulator.simulation import Simulation
+from src.experiments.common import RESULTS_DIR, aggregate_samples, run_multiseed, write_csv, write_json
+from src.experiments.config import load_experiment_config
 
 
-results_dir = Path(__file__).parent.parent.parent / 'results'
-results_dir.mkdir(parents=True, exist_ok=True)
+def run_sweep_point(sim_cfg: dict, seeds: list[int], duration: float) -> dict:
+    run = run_multiseed(sim_cfg, seeds, duration)
+    agg = aggregate_samples(run['samples'])
+    num_flows = sim_cfg['num_flows']
+    return {
+        'num_flows': num_flows,
+        'bandwidth_mbps': sim_cfg['bandwidth_mbps'],
+        'base_rtt_ms': 2.0 * sim_cfg['propagation_delay_ms'],
+        'packet_loss_rate': sim_cfg['packet_loss_rate'],
+        'total_tp_mean_mbps': agg['total_throughput']['mean'],
+        'total_tp_std_mbps': agg['total_throughput']['std'],
+        'total_tp_ci95_mbps': agg['total_throughput']['ci95'],
+        'per_flow_tp_mean_mbps': agg['total_throughput']['mean'] / num_flows,
+        'total_gp_mean_mbps': agg['total_goodput']['mean'],
+        'utilization_mean': agg['utilization']['mean'],
+        'avg_rtt_ms': agg['avg_rtt_ms']['mean'],
+        'fairness_mean': agg['fairness']['mean'],
+        'fairness_std': agg['fairness']['std'],
+    }
 
-print('=== Parametric Sweep: Bandwidth vs Packet Loss ===\n')
 
-bandwidths = [5, 10, 20]
-loss_rates = [0.0, 0.01, 0.05, 0.1]
+def main() -> None:
+    cfg = load_experiment_config()
+    seeds = cfg['seeds']
+    sweep_cfg = cfg['sweep']
+    duration = sweep_cfg['duration']
 
-sweep_results = []
+    sweeps: dict[str, list[dict]] = {'bandwidth': [], 'rtt': [], 'loss': [], 'flows': []}
+    all_rows = []
 
-for bw in bandwidths:
-    for loss in loss_rates:
-        config = {
-            'bandwidth_mbps': bw,
-            'propagation_delay_ms': 50,
-            'queue_size_packets': 50,
-            'packet_loss_rate': loss,
-            'num_flows': 1,
-            'duration': 20.0,
-            'seed': 42
-        }
+    param_map = [
+        ('bandwidth', 'bandwidth_mbps'),
+        ('rtt', 'propagation_delay_ms'),
+        ('loss', 'packet_loss_rate'),
+        ('flows', 'num_flows'),
+    ]
 
-        duration = config.pop('duration')
-        sim = Simulation(**config)
-        sim.run(duration=duration)
-        results = sim.get_results()
+    for sweep_name, param_key in param_map:
+        spec = sweep_cfg[sweep_name]
+        base = {k: v for k, v in spec.items() if k != 'values'}
+        print(f'[sweep:{sweep_name}]')
+        for val in spec['values']:
+            row = run_sweep_point({**base, param_key: val, 'variant': 'reno'}, seeds, duration)
+            sweeps[sweep_name].append(row)
+            all_rows.append({'sweep': sweep_name, **row})
+            print(
+                f'  {param_key}={val} -> total_tp={row["total_tp_mean_mbps"]:.3f} '
+                f'+/- {row["total_tp_std_mbps"]:.3f} Mbps, fairness={row["fairness_mean"]:.4f}'
+            )
 
-        flow = results['flows'][0]
-        sweep_results.append({
-            'bandwidth_mbps': bw,
-            'packet_loss_rate': loss,
-            'throughput_mbps': flow['throughput_mbps'],
-            'goodput_mbps': flow['goodput_mbps'],
-            'packets_dropped': results['link']['packets_dropped']
-        })
+    write_json(RESULTS_DIR / 'sweep_4params.json', {'seeds': seeds, 'sweeps': sweeps})
+    write_csv(RESULTS_DIR / 'sweep_4params.csv', all_rows)
 
-        print(f'BW={bw:2d} Mbps, Loss={loss:.2f}: '
-              f'Throughput={flow["throughput_mbps"]:.3f} Mbps, '
-              f'Goodput={flow["goodput_mbps"]:.3f} Mbps, '
-              f'Dropped={results["link"]["packets_dropped"]}')
 
-with open(results_dir / 'sweep_bandwidth_loss.json', 'w') as f:
-    json.dump(sweep_results, f, indent=2)
-
-print(f'\n✓ Sweep results saved to results/sweep_bandwidth_loss.json')
+if __name__ == '__main__':
+    main()
