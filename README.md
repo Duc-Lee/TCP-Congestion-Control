@@ -1,10 +1,10 @@
 # TCP Congestion Control Simulator
 
-A discrete-event Python simulator for **TCP Reno** congestion control, modeling Slow Start, Congestion Avoidance, Fast Retransmit / Fast Recovery, and RTO Timeout per RFC 5681 and RFC 6298.
+A discrete-event Python simulator for **TCP Congestion Control** (**TCP Tahoe**, **TCP Reno** per RFC 5681 / RFC 6298, and **TCP CUBIC** per RFC 9438), with analytical model validation (**BDP**, **Mathis 1997**, **Padhye 1998**, **Chiu–Jain AIMD**) and multi-seed experiment suites.
 
 ## Setup
 
-Requires Python ≥ 3.10. Core simulation uses the Python standard library only; `matplotlib` and `pytest` are optional dependencies for plotting and running tests.
+Requires Python >= 3.10. Core simulation uses the Python standard library only; `matplotlib` and `pytest` are optional dependencies for plotting and running tests.
 
 ```bash
 python3 -m venv .venv
@@ -17,10 +17,12 @@ python3 -m venv .venv
 # Quick single-flow demo (10s)
 .venv/bin/python demo/quick_demo.py
 
-# Run scenarios from configs/*.yaml, multi-seed (5 seeds), and parameter sweep
+# Run baseline scenarios (configs/scenario_*.yaml) and configured experiments (configs/experiments.json)
 .venv/bin/python src/experiments/run_all.py
-.venv/bin/python src/experiments/multiseed.py
+.venv/bin/python src/experiments/validate_theory.py
 .venv/bin/python src/experiments/sweep_parameters.py
+.venv/bin/python src/experiments/fairness_study.py
+.venv/bin/python src/experiments/compare_variants.py
 
 # Generate PNG plots in plots/
 .venv/bin/python plots/plot_all.py
@@ -29,34 +31,55 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests/ -v
 ```
 
-## Scenarios
+## Scenarios & Experiments
 
-| Scenario | Config | Flows | Bandwidth | Propagation Delay | Queue Size | Loss | Duration | Seed |
-|----------|--------|-------|-----------|-------------------|------------|------|----------|------|
-| Light    | `configs/scenario_light.yaml`  | 1 | 10 Mbps | 50 ms  | 50 pkts | 0% | 10 s | 42  |
-| Medium   | `configs/scenario_medium.yaml` | 2 | 10 Mbps | 50 ms  | 30 pkts | 1% | 20 s | 123 |
-| Heavy    | `configs/scenario_heavy.yaml`  | 4 | 10 Mbps | 100 ms | 20 pkts | 5% | 30 s | 999 |
+| Scenario | Config | Flows | Bandwidth | Propagation Delay (1-way) | Base RTT | Queue Size | Loss | Duration | Seed |
+|----------|--------|-------|-----------|---------------------------|----------|------------|------|----------|------|
+| Light    | `configs/scenario_light.yaml`  | 1 | 10 Mbps | 50 ms  | 100 ms | 50 pkts | 0% | 10 s | 42  |
+| Medium   | `configs/scenario_medium.yaml` | 2 | 10 Mbps | 50 ms  | 100 ms | 30 pkts | 1% | 20 s | 123 |
+| Heavy    | `configs/scenario_heavy.yaml`  | 4 | 10 Mbps | 100 ms | 200 ms | 20 pkts | 5% | 30 s | 999 |
 
-**Metrics:** `cwnd` (segments, `MSS = 1460 B`), `ssthresh` (segments), `RTT` (ms, Karn's rule), `Throughput` / `Goodput` (Mbps), and `Jain's Fairness Index`.
+Experiment grids and seeds are configured in `configs/experiments.json` and exported to both CSV and JSON in `results/`:
+
+- **Theory Validation (`validate_theory.py`):** 5-seed TCP Reno throughput vs. Mathis (1997) and Padhye (1998) across $p \in [0.001, 0.10]$.
+- **4-Parameter Sweep (`sweep_parameters.py`):** 5-seed sensitivity across Bottleneck Bandwidth, Base RTT, Packet Loss Rate, and Flow Count (1–8 flows).
+- **Fairness Study (`fairness_study.py`):** Staggered join with Chiu–Jain AIMD phase plot, and per-flow RTT unfairness (40 ms vs. 160 ms).
+- **Variant Comparison (`compare_variants.py`):** 5-seed comparison of TCP Tahoe, Reno, and CUBIC across High-BDP, Moderate/High Loss, and 2-flow fairness.
+
+**Metrics:** `cwnd` (segments, `MSS = 1460 B`), `ssthresh` (segments), `RTT` (ms, Karn's rule), `Throughput` / `Goodput` (Mbps), link utilization, drop breakdown (`queue_drops` vs. `random_drops`), and `Jain's Fairness Index`.
 
 ## Plots
 
-### Scenario Light (1 flow, no loss)
+### Theory Validation: Simulation vs. Mathis (1997) & Padhye (1998)
+
+![Theory Validation](plots/validation_mathis_padhye.png)
+
+### 4-Parameter Sensitivity Sweep (5 Seeds)
+
+![4-Parameter Sweep](plots/sweep_4params.png)
+
+### AIMD Convergence & Chiu–Jain Phase Plot
+
+![AIMD Phase Plot](plots/fairness_aimd_phase.png)
+
+### RTT Unfairness (40 ms vs. 160 ms)
+
+![RTT Unfairness](plots/fairness_rtt_unfairness.png)
+
+### TCP Tahoe vs. Reno vs. CUBIC
+
+![Variant Comparison](plots/compare_variants.png)
+
+### Base Scenarios (Light / Medium / Heavy)
 
 ![Scenario Light](plots/scenario_light.png)
-
-### Scenario Medium (2 flows, 1% loss)
-
 ![Scenario Medium](plots/scenario_medium.png)
-
-### Scenario Heavy (4 flows, 5% loss)
-
 ![Scenario Heavy](plots/scenario_heavy.png)
 
-For full numerical summaries, see [results/RESULTS_SUMMARY.md](results/RESULTS_SUMMARY.md).
+For full numerical tables and Vietnamese analysis, see [results/RESULTS_SUMMARY.md](results/RESULTS_SUMMARY.md).
 
 ## Model Limitations
 
-- Models a single shared bottleneck link with a Drop-Tail queue (no AQM such as RED or CoDel).
+- Single shared bottleneck link with a FIFO Drop-Tail queue (no multi-hop routing or AQM such as RED/CoDel).
 - Simplified receiver sends immediate cumulative ACKs (no Delayed ACK or SACK); the reverse ACK path incurs propagation delay only.
-- Implements TCP Reno only (no CUBIC or BBR variants).
+- Random channel packet loss is i.i.d. Bernoulli (no bursty Gilbert–Elliott loss); `rwnd` defaults to infinite unless configured.

@@ -1,98 +1,95 @@
-# Kết quả thực nghiệm
+# Tổng hợp Kết quả Thực nghiệm & Đối chiếu Lý thuyết (Đề 10)
 
-Tổng hợp kết quả mô phỏng TCP Reno trên 3 kịch bản chính + parametric sweep + multi-seed test.
-
----
-
-## 1. Kịch bản chuẩn
-
-### Scenario Light (1 flow, no loss)
-- **Config:** BW=10 Mbps, RTT=100ms, Queue=50 pkts, Loss=0%, Duration=10.0s, Seed=42
-- **Kết quả:**
-  - Throughput: 9.087 Mbps
-  - Goodput: 9.005 Mbps
-  - Packets sent: 7741, Packets dropped: 1 (do queue full khi `cwnd` vượt BDP + queue)
-
-**Nhận xét:** Slow Start tăng gấp đôi mỗi RTT (`1 → 2 → 4 → 8 → ...`) đến `ssthresh = 64`, sau đó chuyển sang Congestion Avoidance tăng tuyến tính đến khi chạm ngưỡng hàng đợi, kích hoạt Fast Retransmit / Fast Recovery.
+Tài liệu tổng hợp toàn bộ kết quả mô phỏng rời rạc theo sự kiện (discrete-event simulation) cho **Đề 10: TCP Congestion Control**, sử dụng 5 hạt giống ngẫu nhiên (`seeds = [42, 100, 200, 300, 400]`) cho mọi thí nghiệm có mất gói ngẫu nhiên.
 
 ---
 
-### Scenario Medium (2 flows, 1% loss)
-- **Config:** BW=10 Mbps, RTT=100ms, Queue=30 pkts, Loss=1%, Duration=20.0s, Seed=123
-- **Kết quả:**
-  - Flow 0: Throughput=1.204 Mbps, Goodput=1.186 Mbps
-  - Flow 1: Throughput=1.308 Mbps, Goodput=1.290 Mbps
-  - Packets sent: 4251, Packets dropped: 44
-  - **Jain's Fairness: 0.9983**
+## 1. Ba kịch bản chuẩn (`configs/scenario_*.yaml`)
 
-**Nhận xét:** 2 flows chia sẻ băng thông rất công bằng theo cơ chế AIMD (sawtooth) và phục hồi nhanh qua 3 dup-ACK.
+| Kịch bản | Cấu hình | BDP (segments) | Link Util | Drops (Queue / Random) | Jain's Fairness |
+|---|---|---:|---:|---|---:|
+| **Light** | 1 flow, 10 Mbps, RTT 100 ms, Q=50, Loss 0%, 10 s | 85.6 | 90.9% | Q=1, R=0 | — |
+| **Medium** | 2 flows, 10 Mbps, RTT 100 ms, Q=30, Loss 1%, 20 s | 85.6 | 25.1% | Q=1, R=43 | **0.9983** |
+| **Heavy** | 4 flows, 10 Mbps, RTT 200 ms, Q=20, Loss 5%, 30 s | 171.2 | 9.7% | Q=0, R=155 | **0.9881** |
 
----
-
-### Scenario Heavy (4 flows, 5% loss)
-- **Config:** BW=10 Mbps, RTT=200ms, Queue=20 pkts, Loss=5%, Duration=30.0s, Seed=999
-- **Kết quả:**
-  - Flow 0: Throughput=0.279 Mbps, Goodput=0.242 Mbps
-  - Flow 1: Throughput=0.217 Mbps, Goodput=0.183 Mbps
-  - Flow 2: Throughput=0.219 Mbps, Goodput=0.186 Mbps
-  - Flow 3: Throughput=0.260 Mbps, Goodput=0.222 Mbps
-  - Packets sent: 2331, Packets dropped: 155
-  - **Jain's Fairness: 0.9881**
-
-**Nhận xét:** Với RTT lớn (200ms) và mất gói 5%, TCP Reno bị giới hạn mạnh bởi cửa sổ (phù hợp công thức Mathis `~1.22·MSS/(RTT·√p)`), thường xuyên giảm `cwnd` và xảy ra timeout.
+- **Scenario Light:** `Flow 0` đạt Throughput `9.087 Mbps`, Goodput `9.005 Mbps`, `avgRTT = 124.9 ms`, `Fast Retransmit = 1`, `Timeout = 0`.
+- **Scenario Medium:** `Flow 0` (`1.204 Mbps`) và `Flow 1` (`1.308 Mbps`) chia sẻ băng thông cân bằng với `avgRTT ≈ 101.6 ms`.
+- **Scenario Heavy:** Với RTT 200 ms và mất gói 5%, 4 luồng chỉ đạt `0.217 – 0.279 Mbps/luồng` (`22–26` Timeout/luồng).
 
 ---
 
-## 2. Parametric Sweep: Bandwidth vs Packet Loss
+## 2. Kiểm chứng Toán học: Simulation vs Mathis (1997) vs Padhye (1998)
 
-Khảo sát 3 mức bandwidth (5, 10, 20 Mbps) × 4 mức loss (0%, 1%, 5%, 10%), 1 flow, RTT=100ms, Queue=50 pkts, Duration=20.0s, Seed=42.
+Cấu hình: 1 luồng TCP Reno, Bandwidth = `50 Mbps` (chế độ loss-limited), Base RTT = `100 ms`, Queue = `200 packets`, `RTO_min = 0.2 s`, Duration = `30 s`, 5 seeds.
 
-| Bandwidth (Mbps) | Loss Rate | Throughput (Mbps) | Goodput (Mbps) | Dropped |
-|------------------|-----------|-------------------|----------------|---------|
-| 5                | 0.00      | 4.395             | 4.308          | 6       |
-| 5                | 0.01      | 1.264             | 1.240          | 22      |
-| 5                | 0.05      | 0.506             | 0.466          | 36      |
-| 5                | 0.10      | 0.296             | 0.245          | 50      |
-| 10               | 0.00      | 9.341             | 9.293          | 2       |
-| 10               | 0.01      | 1.273             | 1.247          | 22      |
-| 10               | 0.05      | 0.506             | 0.463          | 36      |
-| 10               | 0.10      | 0.298             | 0.248          | 51      |
-| 20               | 0.00      | 15.232            | 15.154         | 1       |
-| 20               | 0.01      | 1.277             | 1.251          | 22      |
-| 20               | 0.05      | 0.507             | 0.463          | 36      |
-| 20               | 0.10      | 0.298             | 0.248          | 51      |
+| Loss Rate $p$ | Sim Throughput (Mean ± Std, Mbps) | Mathis (1997) (Mbps) | Sai số Mathis | Padhye (1998) (Mbps) | Sai số Padhye | Mean Timeouts |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.001 | 4.630 ± 0.660 | 4.509 | 2.7% | 4.489 | 3.1% | 0.0 |
+| 0.005 | 2.070 ± 0.124 | 2.016 | 2.7% | 1.972 | 5.0% | 0.6 |
+| 0.010 | 1.302 ± 0.116 | 1.426 | 8.7% | 1.365 | 4.6% | 3.0 |
+| 0.020 | 0.871 ± 0.090 | 1.008 | 13.7% | 0.924 | 5.8% | 7.8 |
+| 0.050 | 0.491 ± 0.051 | 0.638 | **23.0%** | 0.513 | **4.4%** | 28.2 |
+| 0.100 | 0.320 ± 0.048 | 0.451 | **29.0%** | 0.283 | **13.1%** | 44.6 |
 
-**Quan sát:**
-1. **Khi Loss = 0%:** Throughput tăng tỷ lệ thuận theo băng thông bottleneck (đạt ~86–93% tại 5–10 Mbps; tại 20 Mbps cần BDP lớn hơn nên đạt 15.232 Mbps trong 20s).
-2. **Khi Loss ≥ 1%:** Throughput bị chi phối bởi tỷ lệ mất gói và RTT (loss-limited) gần như độc lập với băng thông (5, 10, 20 Mbps đều cho ~1.27 Mbps ở 1%, ~0.51 Mbps ở 5%, ~0.30 Mbps ở 10%).
+**Phân tích:**
+- Ở loss thấp ($p \le 0.005$), hầu như không xảy ra RTO Timeout (`0.0–0.6`), cả **Mathis** và **Padhye** đều dự đoán sát mô phỏng (sai số `2.7–5.0%`).
+- Khi loss tăng lên $5\%\text{–}10\%$, số lần RTO Timeout tăng vọt (`28.2–44.6` lần). **Mathis (1997)** bỏ qua pha Timeout nên dự đoán quá cao (sai số lên tới `23–29%`), trong khi **Padhye (1998)** có tính thành phần $T_0$ nên bám sát thực nghiệm (`4.4%` ở $p=5\%$).
 
 ---
 
-## 3. Multi-seed Reproducibility Test
+## 3. Khảo sát đủ 4 tham số Đề 10 (5 seeds / điểm)
 
-Chạy cùng cấu hình với 5 seeds khác nhau (42, 100, 200, 300, 400) — 2 flows, BW=10 Mbps, RTT=100ms, Queue=30 pkts, Loss=2%, Duration=20.0s.
-
-| Seed | Flow 0 TP (Mbps) | Flow 1 TP (Mbps) | Jain's Fairness |
-|------|------------------|------------------|-----------------|
-| 42   | 0.8976           | 0.9367           | 0.9995          |
-| 100  | 0.9455           | 0.9315           | 0.9999          |
-| 200  | 0.8474           | 0.9052           | 0.9989          |
-| 300  | 0.8100           | 0.7031           | 0.9950          |
-| 400  | 0.7306           | 0.9572           | 0.9823          |
-
-**Thống kê Flow 0:**
-- Mean: `0.8462 Mbps`
-- Std Dev: `0.0737 Mbps`
-
-**Nhận xét:**
-- **Reproducibility:** Cùng `seed` luôn cho kết quả giống hệt nhau.
-- **Độ ổn định & công bằng:** Trên cả 5 seeds, Jain's Fairness Index đạt từ `0.9823` đến `0.9999`.
+1. **Bottleneck Bandwidth** (1 flow, RTT = `100 ms`, Loss = `0.5%`, Q = `100`):
+   - `5 Mbps` → `2.100 ± 0.185 Mbps` (Util `42.0%`)
+   - `10 Mbps` → `2.138 ± 0.196 Mbps` (Util `21.4%`)
+   - `20 Mbps` → `2.153 ± 0.202 Mbps` (Util `10.8%`)
+   - `50 Mbps` → `2.162 ± 0.204 Mbps` (Util `4.3%`)
+   → Trong môi trường có mất gói 0.5%, luồng bị giới hạn bởi loss & RTT (loss-limited), tăng băng thông không làm tăng thông lượng 1 luồng.
+2. **Base RTT** (1 flow, BW = `10 Mbps`, Loss = `1%`, Q = `50`):
+   - `20 ms` → `5.625 ± 0.332 Mbps`
+   - `50 ms` → `2.460 ± 0.174 Mbps`
+   - `100 ms` → `1.316 ± 0.150 Mbps`
+   - `200 ms` → `0.629 ± 0.077 Mbps`
+   → Khớp tỷ lệ nghịch $T \propto 1/\text{RTT}$.
+3. **Packet Loss Rate** (1 flow, BW = `10 Mbps`, RTT = `100 ms`, Q = `50`):
+   - `0.0%` → `9.341 Mbps` (Goodput `9.293 Mbps`)
+   - `0.5%` → `2.138 ± 0.196 Mbps`
+   - `1.0%` → `1.316 ± 0.150 Mbps`
+   - `5.0%` → `0.474 ± 0.041 Mbps`
+   - `10.0%` → `0.318 ± 0.060 Mbps`
+4. **Số luồng đồng thời** (BW = `10 Mbps`, RTT = `100 ms`, Loss = `1%`, Q = `50`):
+   - `1 flow` → Total `1.316 Mbps`, Per-flow `1.316 Mbps`, Fairness `1.0000`
+   - `2 flows` → Total `2.583 Mbps`, Per-flow `1.292 Mbps`, Fairness `0.9828 ± 0.0125`
+   - `4 flows` → Total `5.020 Mbps`, Per-flow `1.255 Mbps`, Fairness `0.9836 ± 0.0120`
+   - `8 flows` → Total `9.019 Mbps`, Per-flow `1.127 Mbps`, Fairness `0.9823 ± 0.0122`
 
 ---
 
-## 4. Giới hạn mô hình
+## 4. Độ công bằng & Hội tụ AIMD (`fairness_study.py`)
 
-1. **Simplified receiver:** Trả ACK ngay khi gói đến (chưa mô hình hóa delayed ACK hay SACK).
-2. **Ideal reverse path:** Đường ACK chỉ tính propagation delay, bỏ qua serialization/queuing trên chiều ngược.
-3. **Single bottleneck:** Mô hình 1 liên kết cổ chai với hàng đợi Drop-Tail (chưa có AQM như RED/CoDel).
-4. **TCP Reno only:** Chưa so sánh với CUBIC hay BBR trên môi trường BDP cao / loss cao.
+- **Staggered Join & Chiu–Jain AIMD Phase Plot:** Flow 0 bắt đầu tại $t = 0\text{ s}$ (chiếm gần trọn `10 Mbps`), Flow 1 vào tại $t = 5\text{ s}$. Quỹ đạo $(x_0(t), x_1(t))$ hội tụ dần dọc đường hiệu suất $x_0 + x_1 = 10\text{ Mbps}$ tiến về đường công bằng $x_0 = x_1 = 5\text{ Mbps}$ (`Jain's Fairness = 0.9142` tính cả giai đoạn 5s đầu chỉ có Flow 0).
+- **RTT Unfairness (Flow 0 RTT = `40 ms` vs Flow 1 RTT = `160 ms`, 5 seeds, Loss = `0.5%`):**
+  - `Flow 0`: `4.665 ± 0.265 Mbps`
+  - `Flow 1`: `1.259 ± 0.309 Mbps`
+  - Tỷ số $T_0 / T_1 = 3.87 \pm 0.86$ (số mũ thực nghiệm $\alpha = 1.01$, gần tỷ lệ $\text{RTT}_1 / \text{RTT}_0 = 4.0$), **Jain's Fairness giảm xuống `0.7496 ± 0.0528`**.
+  → Chứng minh nhược điểm kinh điển của TCP Reno: luồng có RTT ngắn tăng cửa sổ nhanh hơn và chiếm băng thông áp đảo khi dùng chung bottleneck.
+
+---
+
+## 5. So sánh biến thể: TCP Tahoe vs Reno vs CUBIC (5 seeds)
+
+| Kịch bản | TCP Tahoe (Mbps) | TCP Reno (Mbps) | TCP CUBIC (Mbps) | Nhận xét |
+|---|---:|---:|---:|---|
+| **High-BDP** (50M, 100ms, 0.1% loss) | 2.847 ± 0.475 | 4.686 ± 0.702 | **5.023 ± 0.821** | Tahoe tụt mạnh do reset `cwnd=1` khi 3 dup-ACK (`114` FR); CUBIC đạt cao nhất |
+| **Moderate Loss** (10M, 100ms, 1% loss) | 0.970 ± 0.139 | **1.316 ± 0.150** | 1.299 ± 0.201 | Reno & CUBIC tương đương nhau trong vùng loss trung bình |
+| **High Loss** (10M, 100ms, 5% loss) | 0.422 ± 0.026 | **0.474 ± 0.041** | 0.449 ± 0.033 | Timeout chi phối (`~10–20` TOs), các biến thể đều bị giới hạn nặng |
+| **2-Flow Fairness** (10M, 100ms, 1% loss) | 1.903 (Jain 0.9920) | 2.583 (Jain 0.9828) | 2.539 (Jain **0.9951**) | Cả 3 giữ độ công bằng cao khi cùng RTT |
+
+---
+
+## 6. Giới hạn mô hình
+
+1. **Single shared bottleneck & Drop-Tail FIFO:** chưa mô hình hóa mạng đa chặng (multi-hop) hoặc AQM (RED, CoDel).
+2. **Ideal Receiver & Reverse Path:** ACK gửi ngay cho mỗi gói (chưa có Delayed ACK / SACK); chiều ACK chỉ chịu propagation delay.
+3. **Mất gói Bernoulli i.i.d.:** mất gói ngẫu nhiên độc lập, chưa mô phỏng bursty loss (Gilbert–Elliott).
+4. **Infinite Receiver Buffer mặc định:** `rwnd = ∞` trừ khi cấu hình tường minh để kiểm tra flow control.
