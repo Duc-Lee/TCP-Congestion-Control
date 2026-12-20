@@ -18,15 +18,15 @@ def run_sweep_point(sim_cfg: dict, seeds: list[int], duration: float) -> dict:
         'bandwidth_mbps': sim_cfg['bandwidth_mbps'],
         'base_rtt_ms': 2.0 * sim_cfg['propagation_delay_ms'],
         'packet_loss_rate': sim_cfg['packet_loss_rate'],
-        'total_tp_mean_mbps': agg['total_throughput']['mean'],
-        'total_tp_std_mbps': agg['total_throughput']['std'],
-        'total_tp_ci95_mbps': agg['total_throughput']['ci95'],
-        'per_flow_tp_mean_mbps': agg['total_throughput']['mean'] / num_flows,
-        'total_gp_mean_mbps': agg['total_goodput']['mean'],
-        'utilization_mean': agg['utilization']['mean'],
-        'avg_rtt_ms': agg['avg_rtt_ms']['mean'],
-        'fairness_mean': agg['fairness']['mean'],
-        'fairness_std': agg['fairness']['std'],
+        'throughput_mbps_mean': agg['total_throughput']['mean'],
+        'throughput_mbps_std': agg['total_throughput']['std'],
+        'throughput_mbps_ci95': agg['total_throughput']['ci95'],
+        'per_flow_throughput_mbps_mean': agg['total_throughput']['mean'] / num_flows,
+        'goodput_mbps_mean': agg['total_goodput']['mean'],
+        'utilization_pct_mean': agg['utilization']['mean'] * 100.0,
+        'avg_rtt_ms_mean': agg['avg_rtt_ms']['mean'],
+        'jains_fairness_mean': agg['fairness']['mean'],
+        'jains_fairness_std': agg['fairness']['std'],
     }
 
 
@@ -36,10 +36,17 @@ def main() -> None:
     sweep_cfg = cfg['sweep']
     duration = sweep_cfg['duration']
 
-    sweeps: dict[str, list[dict]] = {'bandwidth': [], 'rtt': [], 'loss': [], 'flows': []}
+    sweeps: dict[str, list[dict]] = {
+        'bandwidth_noloss': [],
+        'bandwidth': [],
+        'rtt': [],
+        'loss': [],
+        'flows': [],
+    }
     all_rows = []
 
     param_map = [
+        ('bandwidth_noloss', 'bandwidth_mbps'),
         ('bandwidth', 'bandwidth_mbps'),
         ('rtt', 'propagation_delay_ms'),
         ('loss', 'packet_loss_rate'),
@@ -55,8 +62,9 @@ def main() -> None:
             sweeps[sweep_name].append(row)
             all_rows.append({'sweep': sweep_name, **row})
             print(
-                f'  {param_key}={val} -> total_tp={row["total_tp_mean_mbps"]:.3f} '
-                f'+/- {row["total_tp_std_mbps"]:.3f} Mbps, fairness={row["fairness_mean"]:.4f}'
+                f'  {param_key}={val} -> tp={row["throughput_mbps_mean"]:.3f} '
+                f'+/- {row["throughput_mbps_std"]:.3f} Mbps, util={row["utilization_pct_mean"]:.1f}%, '
+                f'fairness={row["jains_fairness_mean"]:.4f}'
             )
 
     write_json(RESULTS_DIR / 'sweep_4params.json', {'seeds': seeds, 'sweeps': sweeps})

@@ -25,7 +25,8 @@ def load_flat_yaml(path: Path) -> dict:
 
 
 def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
-    """Execute one scenario and export summary JSON, timeseries JSON, and CSV rows."""
+    """Execute one baseline scenario and export summary JSON, timeseries JSON, and CSV rows."""
+    duration = config['duration']
     sim = Simulation(
         num_flows=config['num_flows'],
         bandwidth_mbps=config['bandwidth_mbps'],
@@ -35,11 +36,12 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
         seed=config['seed'],
         variant='reno',
     )
-    sim.run(duration=config['duration'])
+    sim.run(duration=duration)
     results = sim.get_results()
 
     base_rtt_ms = 2.0 * config['propagation_delay_ms']
     bdp_segs = compute_bdp_segments(config['bandwidth_mbps'], base_rtt_ms / 1000.0, MSS_BYTES)
+    utilization_pct = results['link']['utilization'] * 100.0
 
     summary = {
         'config': config,
@@ -54,8 +56,8 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
                 'goodput_mbps': flow['goodput_mbps'],
                 'total_bytes_sent': flow['total_bytes_sent'],
                 'total_bytes_acked': flow['total_bytes_acked'],
-                'timeout_count': flow['timeout_count'],
-                'fast_retransmit_count': flow['fast_retransmit_count'],
+                'timeouts': flow['timeout_count'],
+                'fast_retransmits': flow['fast_retransmit_count'],
             }
             for flow in results['flows']
         ],
@@ -64,19 +66,20 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
             'queue_drops': results['link']['queue_drops'],
             'random_drops': results['link']['random_drops'],
             'packets_sent': results['link']['packets_sent'],
-            'utilization': results['link']['utilization'],
+            'utilization_pct': utilization_pct,
         },
+        'jains_fairness': results.get('jains_fairness', 1.0),
     }
-    if 'jains_fairness' in results:
-        summary['jains_fairness'] = results['jains_fairness']
 
     write_json(results_dir / f'{name}_summary.json', summary)
 
+    bin_size = 0.5 if duration <= 20.0 else 1.0
     timeseries = {
         f'flow_{flow["flow_id"]}': {
             'cwnd': flow['cwnd_history'],
             'ssthresh': flow['ssthresh_history'],
             'rtt': flow['rtt_history'],
+            'goodput': sim.metrics.compute_windowed_goodput(flow['flow_id'], duration, bin_size=bin_size),
         }
         for flow in results['flows']
     }
@@ -84,7 +87,7 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
 
     print(
         f'[{name}] flows={config["num_flows"]} base_rtt={base_rtt_ms:.0f}ms '
-        f'bdp={bdp_segs:.1f}seg util={summary["link"]["utilization"] * 100:.1f}% '
+        f'bdp={bdp_segs:.1f}seg util={utilization_pct:.1f}% '
         f'drops(q={summary["link"]["queue_drops"]}, r={summary["link"]["random_drops"]})'
     )
     csv_rows = []
@@ -92,7 +95,7 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
         print(
             f'  flow {flow["flow_id"]}: tp={flow["throughput_mbps"]:.3f} Mbps, '
             f'gp={flow["goodput_mbps"]:.3f} Mbps, avg_rtt={flow["avg_rtt_ms"]:.1f} ms, '
-            f'fr={flow["fast_retransmit_count"]}, to={flow["timeout_count"]}'
+            f'fr={flow["fast_retransmits"]}, to={flow["timeouts"]}'
         )
         csv_rows.append({
             'scenario': name,
@@ -104,12 +107,12 @@ def run_scenario(name: str, config: dict, results_dir: Path) -> list[dict]:
             'throughput_mbps': flow['throughput_mbps'],
             'goodput_mbps': flow['goodput_mbps'],
             'avg_rtt_ms': flow['avg_rtt_ms'],
-            'fast_retransmit_count': flow['fast_retransmit_count'],
-            'timeout_count': flow['timeout_count'],
-            'link_utilization': summary['link']['utilization'],
-            'jains_fairness': summary.get('jains_fairness', 1.0),
+            'fast_retransmits': flow['fast_retransmits'],
+            'timeouts': flow['timeouts'],
+            'utilization_pct': utilization_pct,
+            'jains_fairness': summary['jains_fairness'],
         })
-    if 'jains_fairness' in summary:
+    if config['num_flows'] > 1:
         print(f'  jains_fairness={summary["jains_fairness"]:.4f}')
     return csv_rows
 
