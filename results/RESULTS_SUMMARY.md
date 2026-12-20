@@ -39,12 +39,10 @@ Cấu hình: 1 luồng TCP Reno, Bandwidth = `50 Mbps` (chế độ loss-limited
 
 ## 3. Khảo sát đủ 4 tham số Đề 10 (5 seeds / điểm)
 
-1. **Bottleneck Bandwidth** (1 flow, RTT = `100 ms`, Loss = `0.5%`, Q = `100`):
-   - `5 Mbps` → `2.100 ± 0.185 Mbps` (Util `42.0%`)
-   - `10 Mbps` → `2.138 ± 0.196 Mbps` (Util `21.4%`)
-   - `20 Mbps` → `2.153 ± 0.202 Mbps` (Util `10.8%`)
-   - `50 Mbps` → `2.162 ± 0.204 Mbps` (Util `4.3%`)
-   → Trong môi trường có mất gói 0.5%, luồng bị giới hạn bởi loss & RTT (loss-limited), tăng băng thông không làm tăng thông lượng 1 luồng.
+1. **Bottleneck Bandwidth** (1 flow, Base RTT = `100 ms`, Q = `100`, 5 seeds):
+   - **Không mất gói (`Loss = 0%`, Bandwidth-limited):** `5 Mbps` → `4.941 Mbps` (Util `98.8%`), `10 Mbps` → `9.489 Mbps` (`94.9%`), `20 Mbps` → `15.958 Mbps` (`79.8%`), `50 Mbps` → `18.057 Mbps` (`36.1%`, giới hạn bởi tốc độ mở cửa sổ tuyến tính trong 20s).
+   - **Có mất gói (`Loss = 0.5%`, Loss-limited):** `5 Mbps` → `2.100 ± 0.185 Mbps`, `10 Mbps` → `2.138 ± 0.196 Mbps`, `20 Mbps` → `2.153 ± 0.202 Mbps`, `50 Mbps` → `2.162 ± 0.204 Mbps`.
+   → Chứng minh rõ: khi không mất gói thông lượng tăng theo băng thông, còn khi có mất gói 0.5% luồng bị bão hòa bởi loss & RTT.
 2. **Base RTT** (1 flow, BW = `10 Mbps`, Loss = `1%`, Q = `50`):
    - `20 ms` → `5.625 ± 0.332 Mbps`
    - `50 ms` → `2.460 ± 0.174 Mbps`
