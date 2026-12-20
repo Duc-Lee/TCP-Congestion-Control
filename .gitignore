@@ -13,3 +13,5 @@ __pycache__/
 # experiment exports
 results/*.csv
 results/*.json
+results/mininet/*.csv
+results/mininet/*.json

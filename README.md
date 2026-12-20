@@ -31,6 +31,24 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests/ -v
 ```
 
+## Mininet + Wireshark Emulation (Optional — Linux)
+
+To cross-validate the Python simulator against real Linux kernel TCP (`reno`, `cubic`, and `bbr` if loaded) and capture `.pcap` traces for Wireshark:
+
+```bash
+# Install system dependencies on Ubuntu
+sudo apt update && sudo apt install -y mininet iperf3 tshark wireshark
+sudo modprobe tcp_bbr  # optional: enable BBR in the Linux kernel
+
+# Run Mininet Dumbbell scenarios (records ss -tin CSV, iperf3 JSON, and demo/traces/*.pcap)
+sudo python3 mininet_lab/run_experiments.py
+
+# Cross-validate Python vs Mininet vs Analytical Theory and generate plots
+.venv/bin/python mininet_lab/analyze_and_compare.py
+```
+
+See [mininet_lab/WIRESHARK_GUIDE.md](mininet_lab/WIRESHARK_GUIDE.md) for Wireshark display filters and TCP Stream Graph instructions.
+
 ## Scenarios & Experiments
 
 | Scenario | Config | Flows | Bandwidth | Propagation Delay (1-way) | Base RTT | Queue Size | Loss | Duration | Seed |
