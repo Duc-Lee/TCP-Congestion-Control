@@ -17,8 +17,8 @@ class DumbbellTopo(Topo):
         s1 = self.addSwitch('s1')
         s2 = self.addSwitch('s2')
 
-        # Use TBF instead of HTB to avoid kernel sch_htb quantum warnings at >= 5 Mbps,
-        # and pass full params to both interfaces because Mininet skips **params otherwise.
+        # Use TBF to avoid kernel sch_htb quantum warnings, and pass complete dicts to both
+        # ends because Mininet ignores **params when params1/params2 are provided.
         base_link = {
             'bw': bw_mbps,
             'delay': f'{delay_ms}ms',
@@ -26,9 +26,9 @@ class DumbbellTopo(Topo):
             'use_tbf': True,
             'latency_ms': 1000.0,
         }
-        params1 = {**base_link, 'loss': loss_pct} if loss_pct > 0.0 else dict(base_link)
-        params2 = dict(base_link)
-        self.addLink(s1, s2, params1=params1, params2=params2)
+        forward_params = {**base_link, 'loss': loss_pct} if loss_pct > 0.0 else dict(base_link)
+        reverse_params = dict(base_link)
+        self.addLink(s1, s2, params1=forward_params, params2=reverse_params)
 
         delays = access_delays_ms or [0.0] * num_flows
         if len(delays) != num_flows:

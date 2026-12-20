@@ -14,7 +14,7 @@ def _extract_port(endpoint: str) -> Optional[int]:
     return int(port_str) if port_str.isdigit() else None
 
 
-def _parse_metrics_line(metrics_line: str) -> Dict[str, Any]:
+def _parse_socket_metrics(metrics_line: str) -> Dict[str, Any]:
     fields: Dict[str, Any] = {
         'algo': '',
         'cwnd': None,
@@ -25,53 +25,54 @@ def _parse_metrics_line(metrics_line: str) -> Dict[str, Any]:
         'bytes_acked': None,
         'retrans_total': None,
     }
-    for tok in metrics_line.split():
-        if ':' not in tok:
-            if tok in TCP_ALGOS:
-                fields['algo'] = tok
+    for token in metrics_line.split():
+        if ':' not in token:
+            if token in TCP_ALGOS:
+                fields['algo'] = token
             continue
-        key, val = tok.split(':', 1)
+        key, value = token.split(':', 1)
         if key == 'cwnd':
-            fields['cwnd'] = int(val)
+            fields['cwnd'] = int(value)
         elif key == 'ssthresh':
-            fields['ssthresh'] = int(val)
+            fields['ssthresh'] = int(value)
         elif key == 'rto':
-            fields['rto_ms'] = float(val)
+            fields['rto_ms'] = float(value)
         elif key == 'bytes_acked':
-            fields['bytes_acked'] = int(val)
-        elif key == 'rtt' and '/' in val:
-            rtt_s, var_s = val.split('/', 1)
-            fields['rtt_ms'] = float(rtt_s)
-            fields['rttvar_ms'] = float(var_s)
-        elif key == 'retrans' and '/' in val:
-            fields['retrans_total'] = int(val.split('/', 1)[1])
+            fields['bytes_acked'] = int(value)
+        elif key == 'rtt' and '/' in value:
+            rtt_str, rttvar_str = value.split('/', 1)
+            fields['rtt_ms'] = float(rtt_str)
+            fields['rttvar_ms'] = float(rttvar_str)
+        elif key == 'retrans' and '/' in value:
+            fields['retrans_total'] = int(value.split('/', 1)[1])
     return fields
 
 
-def parse_ss_output(raw_text: str,
-                    timestamp_s: float,
-                    target_port: Optional[int] = None) -> List[Dict[str, Any]]:
+def parse_ss(raw_text: str,
+             timestamp_s: float,
+             target_port: Optional[int] = None) -> List[Dict[str, Any]]:
     """Parse `ss -tin` output into per-socket congestion records."""
     lines = [line.rstrip() for line in raw_text.splitlines() if line.strip()]
     records: List[Dict[str, Any]] = []
 
-    i = 0
-    while i < len(lines):
-        line = lines[i]
+    index = 0
+    while index < len(lines):
+        line = lines[index]
         if line.startswith(('State', 'Netid')) or line.startswith((' ', '\t')):
-            i += 1
+            index += 1
             continue
 
         parts = line.split()
         dst_port = _extract_port(parts[-1]) if len(parts) >= 2 else None
         src_port = _extract_port(parts[-2]) if len(parts) >= 2 else None
-        metrics_line = lines[i + 1] if (i + 1 < len(lines) and lines[i + 1].startswith((' ', '\t'))) else ''
-        i += 2 if metrics_line else 1
+        has_metrics = index + 1 < len(lines) and lines[index + 1].startswith((' ', '\t'))
+        metrics_line = lines[index + 1] if has_metrics else ''
+        index += 2 if has_metrics else 1
 
         if target_port is not None and dst_port != target_port:
             continue
 
-        parsed = _parse_metrics_line(metrics_line)
+        parsed = _parse_socket_metrics(metrics_line)
         if parsed['cwnd'] is None:
             continue
 
@@ -85,15 +86,15 @@ def parse_ss_output(raw_text: str,
     return records
 
 
-def parse_iperf3_json(payload: Dict[str, Any]) -> Dict[str, Any]:
+def parse_iperf3(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Extract throughput, goodput, retransmits, mean RTT, and intervals from iperf3 -J."""
     if 'error' in payload:
         raise RuntimeError(f"iperf3 error: {payload['error']}")
 
-    end = payload.get('end', {})
-    sum_sent = end.get('sum_sent', {})
-    sum_recv = end.get('sum_received', {})
-    streams = end.get('streams', [])
+    end_block = payload.get('end', {})
+    sum_sent = end_block.get('sum_sent', {})
+    sum_recv = end_block.get('sum_received', {})
+    streams = end_block.get('streams', [])
 
     mean_rtt_ms = None
     max_snd_cwnd_bytes = None
@@ -126,7 +127,7 @@ def parse_iperf3_json(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def available_tcp_algorithms() -> List[str]:
+def get_tcp_algos() -> List[str]:
     """Return TCP congestion control algorithms enabled in the Linux kernel."""
     proc_path = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     if not proc_path.exists():
@@ -134,17 +135,15 @@ def available_tcp_algorithms() -> List[str]:
     return proc_path.read_text(encoding='utf-8').strip().split()
 
 
-def try_enable_bbr() -> List[str]:
-    """Attempt to load tcp_bbr kernel module if BBR is not yet available."""
-    algos = available_tcp_algorithms()
-    if 'bbr' in algos:
-        return algos
-    if shutil.which('modprobe'):
+def enable_bbr() -> List[str]:
+    """Load tcp_bbr kernel module if available and return enabled TCP algorithms."""
+    algos = get_tcp_algos()
+    if 'bbr' not in algos and shutil.which('modprobe'):
         subprocess.run(['modprobe', 'tcp_bbr'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return available_tcp_algorithms()
+    return get_tcp_algos()
 
 
-def summarize_pcap(pcap_path: Path) -> Optional[Dict[str, int]]:
+def count_pcap_events(pcap_path: Path) -> Optional[Dict[str, int]]:
     """Count TCP packets, duplicate ACKs, fast retransmits, and retransmissions via tshark."""
     if not pcap_path.exists() or not shutil.which('tshark'):
         return None
@@ -165,5 +164,5 @@ def summarize_pcap(pcap_path: Path) -> Optional[Dict[str, int]]:
         )
         if proc.returncode != 0:
             return None
-        counts[key] = len([ln for ln in proc.stdout.splitlines() if ln.strip()])
+        counts[key] = len([line for line in proc.stdout.splitlines() if line.strip()])
     return counts
