@@ -1,6 +1,6 @@
 # TCP Congestion Control Simulator
 
-A discrete-event Python simulator for **TCP Congestion Control** (**TCP Tahoe**, **TCP Reno** per RFC 5681 / RFC 6298, and **TCP CUBIC** per RFC 9438), with analytical model validation (**BDP**, **Mathis 1997**, **Padhye 1998**, **Chiu–Jain AIMD**), multi-seed experiment suites, and optional **Mininet + Wireshark** Linux kernel emulation.
+A discrete-event Python simulator for **TCP Congestion Control** (**TCP Tahoe**, **TCP Reno** per RFC 5681 / RFC 6298, **TCP CUBIC** per RFC 9438, and **TCP BBRv3** per `draft-ietf-ccwg-bbr`), with analytical model validation (**BDP**, **Mathis 1997**, **Padhye 1998**, **Chiu–Jain AIMD**), multi-seed experiment suites, and optional **Mininet + Wireshark** Linux kernel emulation.
 
 ## Setup
 
@@ -59,7 +59,7 @@ See [docs/wireshark.md](docs/wireshark.md) for Wireshark display filters and TCP
 - **Theory Validation (`validate_theory.py`):** 5-seed TCP Reno throughput vs. Mathis (1997) and Padhye (1998) across $p \in [0.001, 0.10]$.
 - **4-Parameter Sweep (`sweep_parameters.py`):** 5-seed sensitivity across Bottleneck Bandwidth (0% & 0.5% loss), Base RTT, Packet Loss Rate, and Flow Count (1–8 flows).
 - **Fairness Study (`fairness_study.py`):** Staggered join with Chiu–Jain AIMD phase plot, and per-flow RTT unfairness (40 ms vs. 160 ms).
-- **Variant Comparison (`compare_variants.py`):** 5-seed comparison of TCP Tahoe, Reno, and CUBIC across High-BDP, Moderate/High Loss, and 2-flow fairness.
+- **Variant Comparison (`compare_variants.py`):** 5-seed comparison of TCP Tahoe, Reno, CUBIC, and BBRv3 across High-BDP, Moderate/High Loss, and 2-flow fairness, plus BBRv3 queuing-delay profiling and 5-seed BBRv3 vs. CUBIC coexistence.
 
 **Standardized Metrics:** `cwnd` / `ssthresh` (segments, `MSS = 1460 B`), `throughput_mbps` / `goodput_mbps` (Mbps), `utilization_pct` (%), `base_rtt_ms` / `avg_rtt_ms` (ms, Karn's rule), `queue_drops` / `random_drops`, `fast_retransmits` / `timeouts`, and `jains_fairness` (`[0, 1]`).
 
@@ -81,9 +81,13 @@ See [docs/wireshark.md](docs/wireshark.md) for Wireshark display filters and TCP
 
 ![RTT Unfairness](plots/fairness_rtt_unfairness.png)
 
-### TCP Tahoe vs. Reno vs. CUBIC
+### TCP Tahoe vs. Reno vs. CUBIC vs. BBRv3
 
 ![Variant Comparison](plots/compare_variants.png)
+
+### TCP BBRv3 Dynamics, Queuing Delay, and Coexistence with CUBIC
+
+![BBRv3 Profile](plots/bbrv3_profile.png)
 
 ### Base Scenarios (Light / Medium / Heavy)
 
@@ -95,6 +99,6 @@ For full numerical tables and Vietnamese analysis, see [results/RESULTS_SUMMARY.
 
 ## Model Limitations
 
-- Single shared bottleneck link with a FIFO Drop-Tail queue (no multi-hop routing or AQM such as RED/CoDel).
+- Single shared bottleneck link with a FIFO Drop-Tail queue (no multi-hop routing, ECN, or AQM such as RED/CoDel).
 - Simplified receiver sends immediate cumulative ACKs (no Delayed ACK or SACK); the reverse ACK path incurs propagation delay only.
 - Random channel packet loss is i.i.d. Bernoulli (no bursty Gilbert–Elliott loss); `rwnd` defaults to infinite unless configured.

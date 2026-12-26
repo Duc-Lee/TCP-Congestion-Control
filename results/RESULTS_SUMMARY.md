@@ -74,20 +74,32 @@ Cấu hình: 1 luồng TCP Reno, Bandwidth = `50 Mbps` (chế độ loss-limited
 
 ---
 
-## 5. So sánh biến thể: TCP Tahoe vs Reno vs CUBIC (5 seeds)
+## 5. So sánh biến thể: TCP Tahoe vs Reno vs CUBIC vs BBRv3 (5 seeds)
 
-| Kịch bản | TCP Tahoe (Mbps) | TCP Reno (Mbps) | TCP CUBIC (Mbps) | Nhận xét |
-|---|---:|---:|---:|---|
-| **High-BDP** (50M, 100ms, 0.1% loss) | 2.847 ± 0.475 | 4.686 ± 0.702 | **5.023 ± 0.821** | Tahoe tụt mạnh do reset `cwnd=1` khi 3 dup-ACK (`114` FR); CUBIC đạt cao nhất |
-| **Moderate Loss** (10M, 100ms, 1% loss) | 0.970 ± 0.139 | **1.316 ± 0.150** | 1.299 ± 0.201 | Reno & CUBIC tương đương nhau trong vùng loss trung bình |
-| **High Loss** (10M, 100ms, 5% loss) | 0.422 ± 0.026 | **0.474 ± 0.041** | 0.449 ± 0.033 | Timeout chi phối (`~10–20` TOs), các biến thể đều bị giới hạn nặng |
-| **2-Flow Fairness** (10M, 100ms, 1% loss) | 1.903 (Jain 0.9920) | 2.583 (Jain 0.9828) | 2.539 (Jain **0.9951**) | Cả 3 giữ độ công bằng cao khi cùng RTT |
+| Kịch bản | TCP Tahoe (Mbps) | TCP Reno (Mbps) | TCP CUBIC (Mbps) | TCP BBRv3 (Mbps) | Nhận xét |
+|---|---:|---:|---:|---:|---|
+| **High-BDP** (50M, 100ms, 0.1% loss) | 2.847 ± 0.475 | 4.686 ± 0.702 | 5.023 ± 0.821 | **26.551 ± 8.427** | BBRv3 vượt xa nhóm dựa trên mất gói (goodput `16.354 Mbps`, `avgRTT = 102.1 ms`) |
+| **Moderate Loss** (10M, 100ms, 1% loss) | 0.970 ± 0.139 | 1.316 ± 0.150 | 1.299 ± 0.201 | **4.741 ± 2.288** | BBRv3 không giảm mạnh cửa sổ dưới ngưỡng `loss_thresh = 2%`, đạt ~3.6× Reno |
+| **High Loss** (10M, 100ms, 5% loss) | 0.422 ± 0.026 | 0.474 ± 0.041 | 0.449 ± 0.033 | **1.178 ± 0.581** | Timeout giảm một nửa so với Reno (`9.6` vs `19.8`), đạt ~2.5× Reno |
+| **2-Flow Fairness** (10M, 100ms, 1% loss) | 1.903 (Jain 0.9920) | 2.583 (Jain 0.9828) | 2.539 (Jain **0.9951**) | **7.174** (Jain 0.9470) | BBRv3 đạt tổng thông lượng ~2.8× Reno và duy trì công bằng nội bộ cao |
+
+### Động lực học BBRv3, giảm trễ xếp hàng và chung sống với CUBIC
+
+- **Giảm trễ xếp hàng (`bbrv3_profile`, 1 luồng, 10 Mbps, Base RTT = `100 ms`, Q = `50`, Loss = `0%`, 15 s):**
+  - `TCP BBRv3`: Throughput `9.015 Mbps`, **`avgRTT = 103.2 ms`** (trễ xếp hàng trung bình chỉ `+3.2 ms` trên RTT nền; chu kỳ `PROBE_RTT` tại `t ≈ 10.1 s` giảm `cwnd = 4` trong `200 ms`).
+  - `TCP Reno`: Throughput `9.285 Mbps`, **`avgRTT = 120.3 ms`** (lấp đầy hàng đợi lên tới `~159 ms` trước khi tràn).
+  - `TCP CUBIC`: Throughput `5.366 Mbps`, `avgRTT = 108.4 ms`.
+- **Chung sống BBRv3 vs CUBIC (`bbrv3_cubic_coexistence`, 10 Mbps, Base RTT = `100 ms`, Q = `50`, Loss = `0.5%`, 25 s, 5 seeds):**
+  - `Flow 0 (BBRv3)`: `5.639 ± 1.060 Mbps` (`avgRTT = 103.2 ms`)
+  - `Flow 1 (CUBIC)`: `1.431 ± 0.415 Mbps` (`avgRTT = 103.3 ms`)
+  - **Jain's Fairness = `0.7453 ± 0.0932`**, Link Utilization = `70.7%`.
+  → Do mất gói ngẫu nhiên `0.5%` giới hạn tốc độ của CUBIC (loss-based), trong khi BBRv3 (`loss_thresh = 2%`) vẫn duy trì tốc độ bám sát băng thông khả dụng nên tận dụng phần băng thông dư còn lại.
 
 ---
 
 ## 6. Giới hạn mô hình
 
-1. **Single shared bottleneck & Drop-Tail FIFO:** chưa mô hình hóa mạng đa chặng (multi-hop) hoặc AQM (RED, CoDel).
-2. **Ideal Receiver & Reverse Path:** ACK gửi ngay cho mỗi gói (chưa có Delayed ACK / SACK); chiều ACK chỉ chịu propagation delay.
+1. **Single shared bottleneck & Drop-Tail FIFO:** chưa mô hình hóa mạng đa chặng (multi-hop), ECN hay AQM (RED, CoDel).
+2. **Ideal Receiver & Reverse Path:** ACK gửi ngay cho mỗi gói (chưa có Delayed ACK / SACK); chiều ACK chỉ chịu propagation delay. Với BBRv3 trên liên kết BDP lớn (`high_bdp`), thiếu SACK khiến phần chênh giữa throughput (`26.55 Mbps`) và goodput (`16.35 Mbps`) cao hơn so với Linux kernel có SACK/PRR.
 3. **Mất gói Bernoulli i.i.d.:** mất gói ngẫu nhiên độc lập, chưa mô phỏng bursty loss (Gilbert–Elliott).
 4. **Infinite Receiver Buffer mặc định:** `rwnd = ∞` trừ khi cấu hình tường minh để kiểm tra flow control.

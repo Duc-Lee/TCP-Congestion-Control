@@ -475,49 +475,241 @@ def plot_compare_variants(results_dir: Path, plots_dir: Path) -> None:
     with path.open(encoding='utf-8') as handle:
         rows = json.load(handle)['results']
 
-    benchmarks = []
-    for row in rows:
-        if row['benchmark'] not in benchmarks:
-            benchmarks.append(row['benchmark'])
+    variants = ['tahoe', 'reno', 'cubic', 'bbrv3']
+    variant_labels = {'tahoe': 'TCP Tahoe', 'reno': 'TCP Reno', 'cubic': 'TCP CUBIC', 'bbrv3': 'TCP BBRv3'}
+    colors = {'tahoe': '#7f7f7f', 'reno': PALETTE[0], 'cubic': PALETTE[2], 'bbrv3': '#9467bd'}
 
-    labels = {
-        'high_bdp': 'High-BDP\n(50 Mbps, 0.1% loss)',
+    fig, (ax_hi, ax_10) = plt.subplots(
+        1, 2, figsize=(13.6, 5.4), gridspec_kw={'width_ratios': [1.0, 2.3]}
+    )
+    fig.suptitle(
+        'TCP Variant Comparison: Tahoe vs Reno (RFC 5681) vs CUBIC (RFC 9438) vs BBRv3 (5 Seeds)',
+        fontsize=13, fontweight='bold',
+    )
+
+    # Left panel: High-BDP (50 Mbps)
+    hi_means = [
+        next(r['throughput_mbps_mean'] for r in rows if r['benchmark'] == 'high_bdp' and r['variant'] == v)
+        for v in variants
+    ]
+    hi_stds = [
+        next(r['throughput_mbps_std'] for r in rows if r['benchmark'] == 'high_bdp' and r['variant'] == v)
+        for v in variants
+    ]
+    hi_pos = list(range(len(variants)))
+    bars_hi = ax_hi.bar(
+        hi_pos, hi_means, width=0.58, yerr=hi_stds, capsize=4,
+        color=[colors[v] for v in variants], alpha=0.9,
+    )
+    for bar, mean_val, std_val in zip(bars_hi, hi_means, hi_stds):
+        ax_hi.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            mean_val + std_val + 0.6,
+            f'{mean_val:.2f}',
+            ha='center', va='bottom', fontsize=8.5,
+        )
+    ax_hi.set_xticks(hi_pos)
+    ax_hi.set_xticklabels(['Tahoe', 'Reno', 'CUBIC', 'BBRv3'])
+    ax_hi.set_ylabel('Throughput (Mbps)')
+    ax_hi.set_ylim(0, max(m + s for m, s in zip(hi_means, hi_stds)) * 1.18)
+    ax_hi.set_title('High-BDP (50 Mbps, 0.1% Loss)')
+
+    # Right panel: 10 Mbps bottleneck benchmarks
+    bench_10 = ['moderate_loss', 'high_loss', 'two_flow_fairness']
+    labels_10 = {
         'moderate_loss': 'Moderate Loss\n(10 Mbps, 1% loss)',
         'high_loss': 'High Loss\n(10 Mbps, 5% loss)',
         'two_flow_fairness': '2-Flow Aggregate\n(10 Mbps, 1% loss)',
     }
-    variants = ['tahoe', 'reno', 'cubic']
-    colors = {'tahoe': '#7f7f7f', 'reno': PALETTE[0], 'cubic': PALETTE[2]}
-
-    fig, ax = plt.subplots(figsize=(11.5, 5.4))
-    positions = list(range(len(benchmarks)))
-    width = 0.25
+    positions = list(range(len(bench_10)))
+    width = 0.19
     all_tops = []
 
     for idx, variant in enumerate(variants):
-        means = [next(r['throughput_mbps_mean'] for r in rows if r['benchmark'] == b and r['variant'] == variant)
-                 for b in benchmarks]
-        stds = [next(r['throughput_mbps_std'] for r in rows if r['benchmark'] == b and r['variant'] == variant)
-                for b in benchmarks]
-        offset = (idx - 1) * width
-        bars = ax.bar([i + offset for i in positions], means, width=width, yerr=stds, capsize=4,
-                      label=f'TCP {variant.upper()}', color=colors[variant], alpha=0.9)
+        means = [
+            next(r['throughput_mbps_mean'] for r in rows if r['benchmark'] == b and r['variant'] == variant)
+            for b in bench_10
+        ]
+        stds = [
+            next(r['throughput_mbps_std'] for r in rows if r['benchmark'] == b and r['variant'] == variant)
+            for b in bench_10
+        ]
+        offset = (idx - 1.5) * width
+        bars = ax_10.bar(
+            [i + offset for i in positions], means, width=width, yerr=stds, capsize=3.5,
+            label=variant_labels[variant], color=colors[variant], alpha=0.9,
+        )
         for bar, mean_val, std_val in zip(bars, means, stds):
             top = mean_val + std_val
             all_tops.append(top)
-            ax.text(bar.get_x() + bar.get_width() / 2.0, top + 0.10, f'{mean_val:.2f}',
-                    ha='center', va='bottom', fontsize=8.3)
+            ax_10.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                top + 0.14,
+                f'{mean_val:.2f}',
+                ha='center', va='bottom', fontsize=8.0,
+            )
 
-    ax.set_xticks(positions)
-    ax.set_xticklabels([labels.get(b, b) for b in benchmarks])
-    ax.set_ylabel('Throughput (Mbps)')
-    ax.set_ylim(0, max(all_tops) * 1.15)
-    ax.set_title('TCP Variant Comparison: Tahoe vs Reno (RFC 5681) vs CUBIC (RFC 9438) — 5 Seeds',
-                 fontweight='bold')
-    ax.legend(loc='upper right')
+    ax_10.set_xticks(positions)
+    ax_10.set_xticklabels([labels_10[b] for b in bench_10])
+    ax_10.set_ylabel('Throughput (Mbps)')
+    ax_10.set_ylim(0, max(all_tops) * 1.22)
+    ax_10.set_title('10 Mbps Bottleneck Scenarios')
+    ax_10.legend(loc='upper left', ncol=2)
 
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0, 1, 0.93))
     output_file = plots_dir / 'compare_variants.png'
+    plt.savefig(output_file, dpi=200)
+    plt.close()
+    print(f'Saved: {output_file}')
+
+
+def plot_bbrv3_profile(results_dir: Path, plots_dir: Path) -> None:
+    prof_path = results_dir / 'bbrv3_profile.json'
+    coex_path = results_dir / 'bbrv3_cubic_coexistence.json'
+    if not prof_path.exists() or not coex_path.exists():
+        return
+    plt = _get_plt()
+    with prof_path.open(encoding='utf-8') as handle:
+        profile = json.load(handle)
+    with coex_path.open(encoding='utf-8') as handle:
+        coex = json.load(handle)
+
+    traces = profile['traces']
+    cfg = profile['config']
+    duration = cfg['duration']
+    bw_mbps = cfg['bandwidth_mbps']
+    base_rtt_ms = 2.0 * cfg['propagation_delay_ms']
+
+    bbr = traces['bbrv3']
+    reno = traces['reno']
+    cubic = traces['cubic']
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.2))
+    fig.suptitle(
+        'TCP BBRv3 Dynamics, Queuing Delay Reduction, and Coexistence with CUBIC',
+        fontsize=13.2, fontweight='bold',
+    )
+
+    # Panel 1: BBRv3 cwnd + state shading
+    ax1 = axes[0, 0]
+    mode_colors = {
+        'STARTUP': '#e8f4fd',
+        'DRAIN': '#fef5e7',
+        'PROBE_BW': '#eefaf0',
+        'PROBE_RTT': '#f9ebea',
+    }
+    modes = bbr['mode_history']
+    seen_modes = set()
+    for i, (t_start, mode) in enumerate(modes):
+        t_end = modes[i + 1][0] if i + 1 < len(modes) else duration
+        lbl = mode if mode not in seen_modes else None
+        seen_modes.add(mode)
+        ax1.axvspan(t_start, t_end, color=mode_colors.get(mode, '#f4f4f4'), alpha=0.8, label=lbl)
+
+    cwnd_t = [t for t, _ in bbr['cwnd_history']]
+    cwnd_v = [c for _, c in bbr['cwnd_history']]
+    ax1.plot(cwnd_t, cwnd_v, color='#9467bd', linewidth=1.4, label='BBRv3 cwnd')
+    probe_entries = [(t, m) for t, m in modes if m == 'PROBE_RTT']
+    if probe_entries:
+        t_pr = probe_entries[0][0]
+        ax1.annotate(
+            'PROBE_RTT\n(cwnd = 4)',
+            xy=(t_pr + 0.1, 4),
+            xytext=(t_pr - 3.0, 42),
+            arrowprops={'arrowstyle': '->', 'color': '#444444'},
+            fontsize=8.5,
+        )
+    ax1.set_xlim(0, duration)
+    ax1.set_ylim(0, max(cwnd_v) * 1.32)
+    ax1.set_xlabel('Time (s)')
+    ax1.set_ylabel('cwnd (segments, MSS = 1460 B)')
+    ax1.set_title('1. BBRv3 Congestion Window & State Machine (10 Mbps, 0% Loss)')
+    ax1.legend(loc='upper right', ncol=3, fontsize=7.8)
+
+    # Panel 2: RTT comparison (BBRv3 vs Reno vs CUBIC)
+    ax2 = axes[0, 1]
+    ax2.plot(
+        [t for t, _ in reno['rtt_history']],
+        [r * 1000.0 for _, r in reno['rtt_history']],
+        color=PALETTE[0], linewidth=1.1, alpha=0.85,
+        label=f'TCP Reno (avg {reno["avg_rtt_ms"]:.1f} ms)',
+    )
+    ax2.plot(
+        [t for t, _ in cubic['rtt_history']],
+        [r * 1000.0 for _, r in cubic['rtt_history']],
+        color=PALETTE[2], linewidth=1.1, alpha=0.85,
+        label=f'TCP CUBIC (avg {cubic["avg_rtt_ms"]:.1f} ms)',
+    )
+    ax2.plot(
+        [t for t, _ in bbr['rtt_history']],
+        [r * 1000.0 for _, r in bbr['rtt_history']],
+        color='#9467bd', linewidth=1.4, alpha=0.95,
+        label=f'TCP BBRv3 (avg {bbr["avg_rtt_ms"]:.1f} ms)',
+    )
+    ax2.axhline(base_rtt_ms, color='#555555', linestyle='--', linewidth=1.1,
+                label=f'Base RTT ({base_rtt_ms:.0f} ms)')
+    ax2.set_xlim(0, duration)
+    ax2.set_xlabel('Time (s)')
+    ax2.set_ylabel('Measured RTT (ms)')
+    ax2.set_title('2. Queuing Delay: BBRv3 vs Loss-Based TCP (Queue = 50 pkts)')
+    ax2.legend(loc='upper right', fontsize=8.2)
+
+    # Panel 3: BBRv3 Pacing Rate
+    ax3 = axes[1, 0]
+    pace_t = [t for t, _ in bbr['pacing_rate_history']]
+    pace_v = [p for _, p in bbr['pacing_rate_history']]
+    ax3.plot(pace_t, pace_v, color='#9467bd', linewidth=1.2, label='BBRv3 Pacing Rate')
+    ax3.axhline(bw_mbps, color='#d62728', linestyle='--', linewidth=1.2,
+                label=f'Bottleneck ({bw_mbps:.0f} Mbps)')
+    ax3.set_xlim(0, duration)
+    ax3.set_ylim(0, max(pace_v) * 1.12)
+    ax3.set_xlabel('Time (s)')
+    ax3.set_ylabel('Pacing Rate (Mbps)')
+    ax3.set_title('3. BBRv3 Packet Pacing Rate Over Time')
+    ax3.legend(loc='upper right')
+
+    # Panel 4: BBRv3 vs CUBIC Coexistence (5 seeds)
+    ax4 = axes[1, 1]
+    summary = coex['summary']
+    coex_cfg = coex['config']
+    means = [
+        summary['bbrv3_throughput_mbps']['mean'],
+        summary['cubic_throughput_mbps']['mean'],
+    ]
+    stds = [
+        summary['bbrv3_throughput_mbps']['std'],
+        summary['cubic_throughput_mbps']['std'],
+    ]
+    bars = ax4.bar(
+        ['Flow 0\n(TCP BBRv3)', 'Flow 1\n(TCP CUBIC)'],
+        means, yerr=stds, capsize=6, width=0.45,
+        color=['#9467bd', PALETTE[2]], alpha=0.9,
+    )
+    ax4.axhline(coex_cfg['bandwidth_mbps'] / 2.0, color='#555555', linestyle='--', linewidth=1.2,
+                label='Fair Share (5.0 Mbps)')
+    for bar, m_val, s_val in zip(bars, means, stds):
+        ax4.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            m_val + s_val + 0.18,
+            f'{m_val:.2f} ± {s_val:.2f} Mbps',
+            ha='center', va='bottom', fontsize=9.0,
+        )
+    ax4.set_ylabel('Throughput (Mbps)')
+    ax4.set_ylim(0, max(m + s for m, s in zip(means, stds)) * 1.28)
+    ax4.set_title('4. Coexistence: BBRv3 vs CUBIC (10 Mbps, 0.5% Loss, 5 Seeds)')
+    ax4.legend(loc='upper right')
+    box = (
+        f"Jain's Fairness = {summary['jains_fairness']['mean']:.4f} ± {summary['jains_fairness']['std']:.4f}\n"
+        f"Utilization = {summary['utilization_pct']['mean']:.1f}%"
+    )
+    ax4.text(
+        0.96, 0.80, box, transform=ax4.transAxes,
+        va='top', ha='right', fontsize=8.5,
+        bbox={'boxstyle': 'round,pad=0.35', 'facecolor': '#f7f7f7', 'edgecolor': '#cccccc'},
+    )
+
+    plt.tight_layout(rect=(0, 0, 1, 0.94))
+    output_file = plots_dir / 'bbrv3_profile.png'
     plt.savefig(output_file, dpi=200)
     plt.close()
     print(f'Saved: {output_file}')
@@ -536,6 +728,7 @@ def main() -> None:
     plot_sweep_4params(results_dir, plots_dir)
     plot_fairness_studies(results_dir, plots_dir)
     plot_compare_variants(results_dir, plots_dir)
+    plot_bbrv3_profile(results_dir, plots_dir)
 
 
 if __name__ == '__main__':
